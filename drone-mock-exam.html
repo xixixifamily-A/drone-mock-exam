@@ -776,65 +776,100 @@ function submitQuiz() {
 }
 
 function reviewAnswers() {
-  document.getElementById('resultsPage').classList.add('hidden');
-  document.getElementById('quizMode').classList.remove('hidden');
-  
-  // Show results in palette
+  // Collect wrong and unanswered questions
+  const wrongQuestions = [];
   state.quizQuestions.forEach((q, i) => {
     const ans = state.userAnswers[q.id] || '';
     const isCorrect = ans === q.ans;
-    const isUnanswered = !ans;
-    const el = document.querySelectorAll('.palette-item')[i];
-    if (el) {
-      el.classList.remove('answered', 'current');
-      if (isUnanswered) { /* leave default */ }
-      else if (isCorrect) el.classList.add('correct');
-      else el.classList.add('wrong');
+    if (!isCorrect) {
+      wrongQuestions.push({ q, idx: i, userAns: ans });
     }
   });
   
-  // Show correct/incorrect indicator on each question
-  showReviewOnQuestion();
-}
-
-function showReviewOnQuestion() {
-  const q = state.quizQuestions[state.currentIndex];
-  if (!q) return;
-  
+  // Render all wrong+unanswered questions in a single page
   const letters = ['A','B','C','D'];
-  const selected = state.userAnswers[q.id] || '';
-  const isCorrect = selected === q.ans;
+  let html = `<h2 style="margin-bottom:15px">📖 錯題檢討（${wrongQuestions.length} 題）</h2>`;
   
-  let html = `<div class="question-number">第 ${q.id} 題 (${CH_NAMES[q.chapter]})</div>`;
-  
-  if (!selected) {
-    html += `<div style="color:var(--text-light);margin-bottom:10px;font-size:14px">⚠️ 未作答 — 正確答案：<strong style="color:var(--success)">${q.ans}</strong></div>`;
-  } else if (isCorrect) {
-    html += `<div style="color:var(--success);margin-bottom:10px;font-size:14px">✅ 你的答案 <strong>${selected}</strong> 是正確的！</div>`;
+  if (wrongQuestions.length === 0) {
+    html += `<div style="text-align:center;padding:40px;color:var(--success);font-size:18px">
+      🎉 全部答對，沒有錯題！
+    </div>`;
   } else {
-    html += `<div style="color:var(--danger);margin-bottom:10px;font-size:14px">❌ 你的答案：<strong>${selected}</strong> ｜ 正確答案：<strong style="color:var(--success)">${q.ans}</strong></div>`;
+    html += `<div class="review-section">`;
+    wrongQuestions.forEach(({ q, idx, userAns }) => {
+      const isUnanswered = !userAns;
+      let statusClass = 'unanswered';
+      let statusText = '未作答';
+      if (!isUnanswered) {
+        statusClass = 'wrong';
+        statusText = '✗ 錯誤';
+      }
+      
+      html += `<div class="review-question">
+        <div class="review-q-header">
+          <span class="review-q-num">第 ${idx+1} 題 (${CH_NAMES[q.chapter]})</span>
+          <span class="review-q-status ${statusClass}">${statusText}</span>
+        </div>
+        <div class="review-q-text">${q.q}</div>`;
+      
+      q.opts.forEach((opt, oi) => {
+        const letter = letters[oi];
+        let cls = 'review-opt';
+        if (letter === q.ans) cls += ' correct-answer';
+        if (letter === userAns && letter !== q.ans) cls += ' wrong-answer';
+        else if (letter === userAns) cls += ' selected';
+        
+        let badges = '';
+        if (letter === q.ans) badges += '<span class="ans-badge correct">正確答案</span>';
+        if (letter === userAns && letter !== q.ans) badges += '<span class="ans-badge yours">你的答案</span>';
+        
+        html += `<div class="${cls}">${letter}. ${opt} ${badges}</div>`;
+      });
+      
+      html += `</div>`;
+    });
+    html += `</div>`;
   }
   
-  html += `<div class="question-text">${q.q}</div>`;
-  html += `<div class="options">`;
+  html += `<div style="margin-top:20px;text-align:center">
+    <button class="btn-restart" onclick="showResultSummary()">⬅ 返回結果摘要</button>
+    <button class="btn-restart" onclick="backToSettings()" style="margin-left:10px">🏠 返回設定</button>
+  </div>`;
   
-  q.opts.forEach((opt, oi) => {
-    const letter = letters[oi];
-    let cls = 'option-item';
-    if (letter === q.ans && letter === selected) cls += ' selected';
-    else if (letter === q.ans) cls += ' selected';
-    else if (letter === selected && letter !== q.ans) cls += ' selected';
-    
-    html += `<div class="${cls}" style="cursor:default;opacity:0.85">
-      <div class="opt-letter">${letter}</div>
-      <div>${opt}</div>
-    </div>`;
+  document.getElementById('resultsContent').innerHTML = html;
+}
+
+function showResultSummary() {
+  // Re-render the result summary by re-triggering the last submit data
+  // We store the needed data in a temporary state variable
+  const total = state.quizQuestions.length;
+  let correct = 0, wrong = 0, unanswered = 0;
+  
+  state.quizQuestions.forEach(q => {
+    const ans = state.userAnswers[q.id] || '';
+    if (!ans) unanswered++;
+    else if (ans === q.ans) correct++;
+    else wrong++;
   });
   
-  html += `</div>`;
+  const score = (correct / total) * 100;
+  const passed = score >= 60;
   
-  // Override click behavior
-  document.getElementById('quizBody').innerHTML = html;
+  let html = `<div class="score-circle ${passed ? 'pass' : 'fail'}">
+    <div>${score.toFixed(1)}<small>分</small></div>
+  </div>`;
+  html += `<div class="result-status ${passed ? 'pass' : 'fail'}">${passed ? '🎉 恭喜通過！' : '😞 未達及格標準（60分）'}</div>`;
+  html += `<div class="result-stats">
+    <div class="stat-item correct"><div class="stat-num">${correct}</div><div class="stat-label">正確</div></div>
+    <div class="stat-item wrong"><div class="stat-num">${wrong}</div><div class="stat-label">錯誤</div></div>
+    <div class="stat-item unanswered"><div class="stat-num">${unanswered}</div><div class="stat-label">未作答</div></div>
+  </div>`;
+  html += `<div style="margin-top:20px">
+    <button class="btn-restart" onclick="backToSettings()">⬅ 返回設定</button>
+    <button class="btn-review-answers" onclick="reviewAnswers()">📖 檢討答案</button>
+  </div>`;
+  
+  document.getElementById('resultsContent').innerHTML = html;
 }
 
 function backToSettings() {
